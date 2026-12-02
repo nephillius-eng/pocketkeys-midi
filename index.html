@@ -1650,7 +1650,11 @@ const SCHEMA = [
   ['tilt','tilt → midi',[['tiltOn','bool','tilt sends midi'],['tiltRoll','select','roll',[['off','off'],['pb','pitch bend'],['cc','cc']]],['tiltRollCC','num','roll cc',0,127],['tiltPitch','select','pitch',[['off','off'],['cc','cc']]],['tiltPitchCC','num','pitch cc',0,127],['tiltRange','range','range°',10,90,1]]],
 ];
 function renderLinkCard(){
-  const el = $('#linkCard'); if (!el) return; let t = '<h3>midi link</h3>';
+  const el = $('#linkCard'); if (!el) return;
+  // Never rebuild while the user is typing in this card: replacing the input drops focus and Android closes the keyboard
+  // (the USB status refresh calls this every second while SETUP is open). It refreshes again once the field loses focus.
+  if (document.activeElement && el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+  let t = '<h3>midi link</h3>';
   if (NATIVE) {
     t += `<div class="row"><span>pc link (usb)</span><span style="color:${nat.open ? 'var(--gr)' : 'var(--red)'}">${nat.open ? '● ' + esc(nat.name) + (nat.twoWay ? ' ⇄' : '') : nat.opening ? '… opening' : '○ not linked'}</span></div>`;
     t += `<div class="row"><span>sent / received</span><span>${nat.sent || 0} / ${nat.recv || 0} bytes</span></div>`;
@@ -1659,12 +1663,14 @@ function renderLinkCard(){
     t += `<div class="help"><b>USB:</b> plug into the PC → notifications → <b>USB…</b> → <b>MIDI</b>. The line above turns green and the app switches to MIDI mode. Tap <b>test note</b>: FL plays a C. In FL: Options → MIDI Settings → Input → your phone → <b>Enable</b>.</div><div class="logbox">${(nat.log || []).slice(-14).map(esc).join('<br>') || '—'}</div>`;
     t += `<div class="row"><span>follow FL tempo (clock)</span><button class="sw ${S.pcClock ? 'on' : ''}" id="pcClk"></button></div>`;
   }
-  t += `<div class="row"><span>wi-fi bridge (pc ip)</span><input type="text" id="srvIn" placeholder="192.168.1.20" value="${esc(S.server || '')}"></div>`;
+  t += `<div class="row"><span>wi-fi bridge (pc ip)</span><input type="text" id="srvIn" inputmode="decimal" enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20" value="${esc(S.server || '')}"></div>`;
   t += `<div class="row"><span>wi-fi</span><span style="color:${wsOk ? 'var(--gr)' : 'var(--dim)'}">${wsOk ? '● connected' : (wsUrl() ? '○ trying' : '○ off')}</span></div>`;
   el.innerHTML = t;
   const sel = $('#devSel'); if (sel) sel.onchange = () => +sel.value < 0 ? NATIVE.rescan() : NATIVE.select(+sel.value);
   const tb = $('#testBtn'); if (tb) tb.onclick = () => NATIVE.testNote(); const rb = $('#rescanBtn'); if (rb) rb.onclick = () => NATIVE.rescan(); const ub = $('#usbSetBtn'); if (ub) ub.onclick = () => NATIVE.openUsbSettings();
   const pc = $('#pcClk'); if (pc) pc.onclick = () => { S.pcClock = !S.pcClock; save(); pc.classList.toggle('on', S.pcClock); };
+  $('#srvIn').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+  $('#srvIn').onblur = () => setTimeout(renderLinkCard, 50);
   $('#srvIn').onchange = e => { S.server = e.target.value.trim(); save(); if (ws) try { ws.close(); } catch (_) {} setTimeout(connect, 100); setTimeout(renderLinkCard, 1500); };
 }
 let SETTAB = 'basic';
@@ -1831,7 +1837,9 @@ const shiftUp = () => { if (!shift) return; shift = false; shiftBtn.classList.re
 shiftBtn.addEventListener('pointerup', shiftUp); shiftBtn.addEventListener('pointercancel', shiftUp); shiftBtn.addEventListener('pointerleave', shiftUp);
 $('#susBtn').addEventListener('pointerdown', e => { e.preventDefault(); setSustain(!sustain); haptic(8); lcdFlash('SUSTAIN', sustain ? 'ON' : 'OFF'); });
 document.addEventListener('contextmenu', e => e.preventDefault());
-window.addEventListener('resize', () => { sizeLcd(); if (PAGE) renderPage(); });
+const typing = () => { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable); };
+let resizeT; window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (typing()) return; /* keyboard open: don't rebuild under the user */ sizeLcd(); if (PAGE) renderPage(); }, 120); });
+window.addEventListener('focusout', e => { const t = e.target; if (!t || !(t.tagName === 'INPUT' && /^(text|number|search|url)$/.test(t.type)) && t.tagName !== 'TEXTAREA') return; setTimeout(() => { if (!typing()) { sizeLcd(); if (PAGE) renderPage(); } }, 300); });
 window.addEventListener('pagehide', () => { try { panic(); } catch (e) {} });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') connect(); else releaseAll(); });
 window.pkBack = () => { if ($('#sheet').classList.contains('on')) { closeSheet(); return true; } if ($('#setup').classList.contains('open')) { closeSetup(); return true; } if (S.page !== 'play') { setPage('play'); return true; } return false; };

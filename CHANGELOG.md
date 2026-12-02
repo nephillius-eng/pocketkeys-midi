@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.5.2 (versionCode 10): typing fix
+- Fixed: the on-screen keyboard opened and closed straight away when typing the PC's IP in SETUP. The USB status refresh rebuilt the field every second; it now waits while you type. Enter saves the IP and connects.
+- The page no longer re-renders behind you while the keyboard is open. The IP box opens a number keyboard.
+
 ## v2.5.1 (versionCode 9): Wi-Fi bridge fix
 - Fixed: the Android app could not connect to the Wi-Fi bridge (`bridge.py`). Android blocked the plain `ws://` connection from the app's secure page ("Mixed Content"), so the app stayed in instrument mode. Verified on a Windows 11 PC: notes, note-offs and CCs arrive on the loopMIDI port.
 - Unchanged: USB MIDI, audio, storage keys and signing key.
