@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.5.1 (versionCode 9): Wi-Fi bridge fix
+- Fixed: the Android app could not connect to the Wi-Fi bridge (`bridge.py`). Android blocked the plain `ws://` connection from the app's secure page ("Mixed Content"), so the app stayed in instrument mode. Verified on a Windows 11 PC: notes, note-offs and CCs arrive on the loopMIDI port.
+- Unchanged: USB MIDI, audio, storage keys and signing key.
+
 ## v2.5 (versionCode 8) — stabilization
 - Fixed: a flicker when switching workspaces. The new page now appears only once it is built, in the same frame. The DJ lanes paint immediately.
 - Fixed: the master bus always ran a tanh soft-clipper, even with drive at 0. This added about −40 dB of harmonic distortion at normal levels. Drive 0 is now a clean pass-through, the limiter is gentler, and the level is matched (+2 dB).

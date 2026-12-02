@@ -114,6 +114,9 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setTextZoom(100);
+        // The app page is served from https://appassets.androidplatform.net, and the Wi-Fi bridge on the PC is plain
+        // ws://<pc-ip>:8000 on the local network. WebView blocks ws:// from an https page unless mixed content is allowed.
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setBackgroundColor(0xFFD6D6D2);
         web.setHapticFeedbackEnabled(false);
