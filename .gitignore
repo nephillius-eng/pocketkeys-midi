@@ -1,0 +1,13 @@
+# signing key: NEVER commit
+android/keystore/
+*.jks
+*.keystore
+# build outputs
+*.apk
+*.idsig
+android/build/
+android/assets/
+certs/
+.venv/
+__pycache__/
+tests/out/
