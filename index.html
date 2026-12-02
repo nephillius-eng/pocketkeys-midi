@@ -57,6 +57,9 @@ button{font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit;
 #body{flex:1;min-height:0;position:relative}
 .page{position:absolute;inset:0;display:none;gap:5px}
 .page.on{display:flex}
+.pgerr{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:#e9e9e5f2;border-radius:8px;font-size:10px;text-align:center}
+.pgerr b{font-size:12px;color:var(--red,#d23)}.pgerr .tb{min-width:90px}
+.diaglog{white-space:pre-wrap;font:9px/1.4 'JetBrains Mono',monospace;max-height:50vh;overflow:auto;background:#111;color:#cfc;padding:6px;border-radius:6px;margin-bottom:6px}
 #bar{flex:none;height:26px;display:flex;gap:4px;align-items:stretch}
 #bar .pg{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;font-size:8px;padding-top:2px}
 #bar .pg b{font-size:11px;letter-spacing:0}
@@ -328,6 +331,25 @@ const SYNTHS = [
 let LIB = [];
 const PAD_ROW = ['or','yl','gr','bl'];
 
+/* ============================ DIAGNOSTICS + FEATURE HEALTH ============================ */
+/* Local only, never sent anywhere. Keeps the last 40 errors in pk2.diag so a problem on the phone can be read back. */
+const DIAG = (() => { try { return JSON.parse(localStorage.getItem('pk2.diag') || '[]') || []; } catch (e) { return []; } })();
+function diag(where, err){
+  const m = String(err && (err.message || err) || 'error').slice(0, 200);
+  DIAG.unshift({ t:Date.now(), w:String(where).slice(0, 40), m }); DIAG.length = Math.min(DIAG.length, 40);
+  try { localStorage.setItem('pk2.diag', JSON.stringify(DIAG)); } catch (e) {}
+  try { console.warn('[pk]', where, err); } catch (e) {}
+}
+/* feature health: ok / failed / disabled (3 failures in a row) */
+const FEAT = { st:{}, ok(k){ this.st[k] = { s:'ok', n:0 }; }, fail(k){ const o = this.st[k] || { n:0 }; this.st[k] = { s:o.n + 1 >= 3 ? 'disabled' : 'failed', n:o.n + 1 }; },
+  status(k){ return (this.st[k] || { s:'idle' }).s; } };
+window.addEventListener('error', e => diag('window', e.error || e.message));
+window.addEventListener('unhandledrejection', e => diag('promise', e.reason));
+function diagSheet(){ sheet('Diagnostics (stays on this phone)', box => {
+  const pre = h('div', 'diaglog'); pre.textContent = DIAG.length ? DIAG.map(d => new Date(d.t).toLocaleTimeString() + '  ' + d.w + '  ' + d.m).join('\n') : 'No errors recorded.'; box.appendChild(pre);
+  const st = Object.entries(FEAT.st).filter(([, v]) => v.s !== 'ok'); if (st.length) box.appendChild(h('div', null, 'Unhealthy: ' + st.map(([k, v]) => k + ' ' + v.s).join(', ')));
+  const c = h('button', 'rz tb', 'clear log'); c.onclick = () => { DIAG.length = 0; try { localStorage.setItem('pk2.diag', '[]'); } catch (e) {} diagSheet(); }; box.appendChild(c); }); }
+
 /* ============================ STATE ============================ */
 const SLOT0 = { sound:'acoustic_grand_piano', att:.002, rel:.35, cut:1, rev:.18, dly:0, vol:.85, oct:0 };
 const DEF = {
@@ -429,7 +451,8 @@ function audioInit(){
   ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint:'interactive' });
   const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1; E.noise = nb;
   E.mIn = ctx.createGain(); E.mFilt = ctx.createBiquadFilter(); E.mFilt.type = 'lowpass'; E.mDrive = ctx.createWaveShaper(); E.mDrive.oversample = '2x';
-  E.lim = ctx.createDynamicsCompressor(); E.lim.threshold.value = -2; E.lim.ratio.value = 20; E.lim.knee.value = 0; E.lim.attack.value = 0.002; E.lim.release.value = 0.12;
+  E.lim = ctx.createDynamicsCompressor(); E.lim.threshold.value = -3; E.lim.ratio.value = 20; E.lim.knee.value = 4; E.lim.attack.value = 0.003; E.lim.release.value = 0.15;
+  E.mIn.gain.value = 1.26;   // +2 dB keeps v2.4 loudness now that the always-on tanh stage (which added ~2.4 dB) is gone
   E.mOut = ctx.createGain(); E.an = ctx.createAnalyser(); E.an.fftSize = 512; E.abuf = new Float32Array(512);
   E.mIn.connect(E.mFilt); E.mFilt.connect(E.mDrive); E.mDrive.connect(E.lim); E.lim.connect(E.mOut); E.mOut.connect(E.an); E.an.connect(ctx.destination);
   E.revIn = ctx.createGain(); E.conv = ctx.createConvolver(); E.revLp = ctx.createBiquadFilter(); E.revLp.type = 'lowpass'; E.revIn.connect(E.conv); E.conv.connect(E.revLp); E.revLp.connect(E.mIn);
@@ -455,8 +478,16 @@ function applyFx(k){
   E.revLp.frequency.value = f.revDamp;
   E.dly.delayTime.setTargetAtTime(Math.min(2.9, 60 / S.bpm * ({ '1/16':.25, '1/8':.5, '1/8D':.75, '1/4':1, '1/4D':1.5, '1/2':2 }[f.dlyTime] || .75)), ctx.currentTime, 0.03);
   E.dlyFb.gain.value = f.dlyFb; E.mFilt.frequency.value = 80 * Math.pow(250, f.cut);
-  if (!k || k === 'drive') { const n = 1024, c = new Float32Array(n), d = 1 + f.drive * 10; for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(x * d) / Math.tanh(d); } E.mDrive.curve = c; }
+  if (!k || k === 'drive') E.mDrive.curve = driveCurve(f.drive);
   E.mOut.gain.value = f.master;
+}
+/* drive 0 = no curve at all (bit-exact pass-through, no clipping stage). Above 0 the saturation fades in
+   so small drive values add gentle colour instead of jumping straight to a full tanh curve. */
+function driveCurve(drive){
+  if (!(drive > 0.001)) return null;
+  const n = 2048, c = new Float32Array(n), d = 1 + drive * 10, w = Math.min(1, drive * 4);
+  for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = (1 - w) * x + w * Math.tanh(x * d) / Math.tanh(d); }
+  return c;
 }
 function masterLevel(){ if (!ctx) return 0; E.an.getFloatTimeDomainData(E.abuf); let m = 0; for (const x of E.abuf) { const a = Math.abs(x); if (a > m) m = a; } return m; }
 
@@ -932,11 +963,12 @@ function exportSongMidi(){ const mel = [], drm = []; for (const c of PJ.song) { 
 /* ============================ RECORD OUTPUT -> WAV TAKES ============================ */
 const CAP = {
   node:null, on:false, bufs:[[], []], len:0, t0:0,
-  tap(){ if (this.node) return; this.node = ctx.createScriptProcessor(4096, 2, 2); const z = ctx.createGain(); z.gain.value = 0; E.mOut.connect(this.node); this.node.connect(z); z.connect(ctx.destination);
+  tap(){ if (this.node) return; this.node = ctx.createScriptProcessor(4096, 2, 2); const z = this.z = ctx.createGain(); z.gain.value = 0; z.connect(ctx.destination);
     this.node.onaudioprocess = e => { if (!this.on) return; for (let c = 0; c < 2; c++) this.bufs[c].push(new Float32Array(e.inputBuffer.getChannelData(Math.min(c, e.inputBuffer.numberOfChannels - 1)))); this.len += e.inputBuffer.length; }; },
-  start(){ audioInit(); this.bufs = [[], []]; this.len = 0; this.on = true; this.t0 = performance.now(); syncTransport(); toast(isMidi() ? 'Recording the phone audio (FL makes the MIDI sound)' : 'Recording…'); },
+  plug(on){ if (!this.node) return; try { if (on) { E.mOut.connect(this.node); this.node.connect(this.z); } else { E.mOut.disconnect(this.node); this.node.disconnect(); } } catch (e) {} },
+  start(){ audioInit(); this.bufs = [[], []]; this.len = 0; this.on = true; this.plug(true); this.t0 = performance.now(); syncTransport(); toast(isMidi() ? 'Recording the phone audio (FL makes the MIDI sound)' : 'Recording…'); },
   async stop(){
-    this.on = false; syncTransport(); if (!this.len) return toast('Nothing recorded');
+    this.on = false; this.plug(false); syncTransport(); if (!this.len) return toast('Nothing recorded');
     const sr = ctx.sampleRate, n = this.len, dv = new DataView(new ArrayBuffer(44 + n * 4)); let o = 0;
     const W = s => { for (let i = 0; i < s.length; i++) dv.setUint8(o++, s.charCodeAt(i)); }, U32 = v => { dv.setUint32(o, v, true); o += 4; }, U16 = v => { dv.setUint16(o, v, true); o += 2; };
     W('RIFF'); U32(36 + n * 4); W('WAVE'); W('fmt '); U32(16); U16(1); U16(2); U32(sr); U32(sr * 4); U16(4); U16(16); W('data'); U32(n * 4);
@@ -1128,9 +1160,21 @@ function buildBar(){
   const m = h('button', 'rz'); m.id = 'modePill'; m.onclick = modeMenu; b.appendChild(m); lastMode = null; modeCheck();
 }
 function setPage(k){ if (S.page !== k) releaseAll(); S.page = k; save(); $$('#bar .pg').forEach((x, i) => x.classList.toggle('on', PAGES[i][0] === k)); renderPage(); paintEncoders(); lcdFlash('PAGE', k); }
+const PAGE_RENDER = { play:() => renderPlay(), pads:() => buildPads(), sound:() => renderSound(), pattern:() => renderPattern(), song:() => renderSong(), dj:() => renderDJ(), mix:() => renderMix(), deliver:() => renderDeliver() };
+/* Show the page and build its content in the SAME frame, so the old page stays up until the new one is ready
+   (v2.4 showed the page first and filled it a frame later = the flicker). Each page renders behind its own
+   fault boundary: if one throws, that page shows a retry panel and every other page keeps working. */
 function renderPage(){
-  PAGE = S.page; $$('.page').forEach(p => p.classList.toggle('on', p.id === 'pg-' + S.page));
-  requestAnimationFrame(() => ({ play:renderPlay, pads:buildPads, sound:renderSound, pattern:renderPattern, song:renderSong, dj:renderDJ, mix:renderMix, deliver:renderDeliver }[S.page] || (() => {}))());
+  PAGE = S.page; const want = S.page;
+  requestAnimationFrame(() => { if (S.page !== want) return; $$('.page').forEach(p => p.classList.toggle('on', p.id === 'pg-' + want)); renderSafe(want); });
+}
+function renderSafe(k){
+  const pg = $('#pg-' + k); if (!pg) return; const old = pg.querySelector(':scope > .pgerr'); if (old) old.remove();
+  try { (PAGE_RENDER[k] || (() => {}))(); FEAT.ok('page:' + k); }
+  catch (e) { diag('page:' + k, e); FEAT.fail('page:' + k);
+    const box = h('div', 'pgerr', `<b>${esc(k.toUpperCase())} hit an error</b><span>Your project is safe and the other pages still work.</span>`);
+    const r = h('button', 'rz tb', 'retry'); r.onclick = () => { haptic(6); renderSafe(k); }; box.appendChild(r);
+    const d = h('button', 'rz tb', 'details'); d.onclick = diagSheet; box.appendChild(d); pg.appendChild(box); }
 }
 function modeMenu(){ sheet('Mode', box => items(box, [
   { l:'Auto', s:'MIDI when USB / Wi-Fi link is up, instrument otherwise', f:() => { S.modeOv = 'auto'; save(); modeCheck(); } },
@@ -1453,7 +1497,7 @@ function renderDJ(){
   longPress(xf, () => { XF = 0.5; applyXf(); drawXf(); toast('Crossfader centred'); });
   center.append(kl, h('div', 'dklab', isMidi() ? 'midi a·ch14 b·ch15' : 'crossfade'), xf, h('div', null, '<div style="display:flex;justify-content:space-between;color:#666;padding:0 4px;font-size:8px"><span>A</span><span>B</span></div>'));
   ctl.append(deckUI('A'), center, deckUI('B')); col.appendChild(ctl); pg.appendChild(col);
-  requestAnimationFrame(drawXf);
+  requestAnimationFrame(drawXf); if (ctx) { try { drawDJ(); } catch (e) { diag('dj:draw', e); } }
   // drag a lane: nudge while playing, scrub while paused
   let lp = null;
   scr.addEventListener('pointerdown', e => { const r = scr.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, L = djLayout(r.width, r.height); if (x < L.iw) return; e.preventDefault(); cap(scr, e); audioInit();
@@ -1735,7 +1779,7 @@ function quickMenu(){
     T('follow FL play', S.followFL, () => { S.followFL = !S.followFL; save(); });
     box.appendChild(q);
     const q2 = h('div', 'qrow'), B = (l, f) => { const b = h('button', 'rz tb', l); b.onclick = () => { closeSheet(); f(); }; q2.appendChild(b); };
-    B('? cheat sheet', helpSheet); B('⚙ setup', openSetup); B('panic', panic); box.appendChild(q2);
+    B('? cheat sheet', helpSheet); B('⚙ setup', openSetup); B('diagnostics' + (DIAG.length ? ' (' + DIAG.length + ')' : ''), diagSheet); B('panic', panic); box.appendChild(q2);
   });
 }
 function setLowPower(on){ S.lowPower = on; save(); document.documentElement.classList.toggle('lp', on); if (on) { document.documentElement.style.setProperty('--rx', '0deg'); document.documentElement.style.setProperty('--ry', '0deg'); } toast(on ? 'Low power: lighter visuals, slower screen refresh' : 'Full visuals'); }

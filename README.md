@@ -1,5 +1,7 @@
 # PocketKeys MK2 — MIDI controller + instrument + sequencer + DJ
 
+**Current: v2.5 (versionCode 8).** What changed: `CHANGELOG.md`. Engineering report: `docs/STABILIZATION_REPORT.md`. Regression tests: `node tests/run.mjs` (Node 22+ and Chrome). Problems on the phone: ☰ → diagnostics.
+
 **Two modes, switched automatically.** Plug in over USB with the phone's USB mode set to MIDI (or connect the Wi-Fi bridge) and it's in **MIDI mode** (blue): everything you touch goes to FL Studio. Unplug it and it's in **Instrument mode** (orange): the same controls play 59 sampled instruments (piano, guitars, basses, strings, brass, synths…), 10 synth engines, a synth drum kit and your own samples. Tap the mode pill in the bottom-right to force either mode.
 
 **Pages (bottom bar):** PLAY (keys + wheels) · PADS · SOUND (browser, your samples, mic recording) · PATTERN (FL-style step grid + piano roll) · SONG (playlist of pattern clips) · DJ (two decks: waveforms, jog, sync, EQ/filter, hot cues, loops, crossfader) · MIX (channel strips + master FX, or FL CC surface in MIDI mode) · DELIVER (record WAV takes, export .mid for FL, project backup).
